@@ -11,6 +11,13 @@ export const run: Run = (command, args) => new Promise((resolve, reject) => {
   });
 });
 
+export type NotifyFn = (options: { title: string; message: string; sound: boolean }) => Promise<void>;
+// Resolves on callback regardless of the toast result: a disabled Windows toast
+// (DisabledForUser) must never kill the cue, so the error is intentionally ignored.
+const defaultNotify: NotifyFn = (options) => new Promise((resolve) => {
+  notifier.notify({ ...options, wait: false, timeout: 5 }, () => resolve());
+});
+
 // AppleScript string literals, not shell interpolation.
 export function appleString(value: string): string {
   return `"${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/[\r\n]/g, " ")}"`;
@@ -38,6 +45,7 @@ export const titles: Record<Kind, string> = {
 export async function sendDesktop(
   kind: Kind, config: Config, cwd: string,
   platform: NodeJS.Platform = process.platform, execute: Run = run,
+  notify: NotifyFn = defaultNotify,
 ): Promise<void> {
   const title = `Pi · ${titles[kind]}`;
   // No prompt, tool arguments, or provider error text is exposed on the lock screen.
@@ -63,9 +71,7 @@ export async function sendDesktop(
       const literal = sound.replace(/'/g, "''");
       await execute("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `$p = New-Object System.Media.SoundPlayer '${literal}'; $p.PlaySync()`]);
     } else {
-      const toast = Promise.withResolvers<void>();
-      notifier.notify({ title, message, sound: true, wait: false, timeout: 5 }, () => toast.resolve());
-      await toast.promise;
+      await notify({ title, message, sound: true });
     }
   } else {
     throw new Error(`Unsupported notification platform: ${platform}`);

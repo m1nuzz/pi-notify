@@ -59,10 +59,11 @@ test("quiet hours handle daytime, overnight, exclusive end and equal bounds", ()
 
 test("macOS notification uses exact system sound names and escapes AppleScript text", async () => {
   const calls: [string, string[]][] = [];
-  await sendDesktop("idle", parseConfig({ sounds: { idle: "Glass" } }), '/work/a"b\\c', "darwin", async (cmd, args) => { calls.push([cmd, args]); return ""; });
+  await sendDesktop("idle", parseConfig({ sounds: { idle: "Glass" } }), '/work/a"b', "darwin", async (cmd, args) => { calls.push([cmd, args]); return ""; });
   assert.equal(calls[0][0], "osascript");
   assert.match(calls[0][1][1], /sound name "Glass"$/);
-  assert.match(calls[0][1][1], /a\\"b\\\\c/);
+  assert.match(calls[0][1][1], /a\\"b: Task finished/);
+  assert.equal(appleString('a\\b'), '"a\\\\b"');
   assert.equal(appleString('a\nb'), '"a b"');
 });
 
@@ -72,7 +73,7 @@ test("Linux plays bundled defaults, supports custom paths, and can mute audio", 
   await sendDesktop("error", parseConfig({}), "/tmp/$(touch nope)", "linux", execute);
   assert.equal(calls.length, 2);
   assert.equal(calls[1][0], "paplay");
-  assert.match(calls[1][1][0], /sounds\/error\.wav$/);
+  assert.match(calls[1][1][0], /sounds[\\/]error\.wav$/);
   assert.equal(calls[0][0], "notify-send");
   assert.ok(calls[0][1].includes("--urgency=critical"));
   assert.ok(calls[0][1].includes("--"));
@@ -90,12 +91,53 @@ test("macOS plays bundled audio with afplay without requesting a named system so
   await sendDesktop("question", parseConfig({}), "/work/project", "darwin", async (cmd, args) => { calls.push([cmd, args]); return ""; });
   assert.doesNotMatch(calls[0][1][1], /sound name/);
   assert.equal(calls[1][0], "afplay");
-  assert.match(calls[1][1][0], /sounds\/question\.wav$/);
+  assert.match(calls[1][1][0], /sounds[\\/]question\.wav$/);
 });
 
 test("macOS focus matching is case insensitive", async () => {
   assert.equal(await isFocused("Ghostty", async () => "ghostty"), true);
   assert.equal(await isFocused(undefined, async () => { throw new Error("must not run"); }), false);
+});
+test("Windows plays the bundled WAV and skips the disabled toast", async () => {
+  const calls: [string, string[]][] = [];
+  const toasts: { title: string; message: string; sound: boolean }[] = [];
+  const execute = async (cmd: string, args: string[]) => { calls.push([cmd, args]); return ""; };
+  const notify = async (o: { title: string; message: string; sound: boolean }) => { toasts.push(o); };
+  await sendDesktop("idle", parseConfig({}), "/work/project", "win32", execute, notify);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][0], "powershell.exe");
+  assert.match(calls[0][1][3], /SoundPlayer '.*sounds[\\/]complete\.wav'; \$p\.PlaySync\(\)/);
+  assert.deepEqual(toasts, []);
+});
+
+test("Windows escapes single quotes in a custom WAV path and still skips the toast", async () => {
+  const calls: [string, string[]][] = [];
+  const toasts: unknown[] = [];
+  const execute = async (cmd: string, args: string[]) => { calls.push([cmd, args]); return ""; };
+  const notify = async (o: unknown) => { toasts.push(o); };
+  await sendDesktop("error", parseConfig({ sounds: { error: "C:\\music\\it's here.wav" } }), "/work", "win32", execute, notify);
+  assert.equal(calls.length, 1);
+  assert.match(calls[0][1][3], /SoundPlayer 'C:\\music\\it''s here\.wav'/);
+  assert.deepEqual(toasts, []);
+});
+
+test("Windows falls back to the toast when no WAV cue is set", async () => {
+  const calls: [string, string[]][] = [];
+  const toasts: { title: string; message: string; sound: boolean }[] = [];
+  const execute = async (cmd: string, args: string[]) => { calls.push([cmd, args]); return ""; };
+  const notify = async (o: { title: string; message: string; sound: boolean }) => { toasts.push(o); };
+  await sendDesktop("question", parseConfig({ sounds: { question: false } }), "/work/project", "win32", execute, notify);
+  assert.equal(calls.length, 0);
+  assert.equal(toasts.length, 1);
+  assert.equal(toasts[0].sound, true);
+  assert.match(toasts[0].title, /Question for you/);
+});
+
+test("Windows rejects a non-WAV absolute custom sound", async () => {
+  await assert.rejects(
+    sendDesktop("idle", parseConfig({ sounds: { idle: "C:\\music\\ding.mp3" } }), "/work", "win32", async () => "", async () => {}),
+    /WAV file/,
+  );
 });
 
 function harness(options: { focused?: boolean; fail?: boolean; config?: unknown; mode?: string } = {}) {
