@@ -115,9 +115,11 @@ test("Windows escapes single quotes in a custom WAV path and still skips the toa
   const toasts: unknown[] = [];
   const execute = async (cmd: string, args: string[]) => { calls.push([cmd, args]); return ""; };
   const notify = async (o: unknown) => { toasts.push(o); };
-  await sendDesktop("error", parseConfig({ sounds: { error: "C:\\music\\it's here.wav" } }), "/work", "win32", execute, notify);
+  // Leading slash is absolute on both Windows and POSIX hosts, so isAbsolute
+  // (host-bound) is true regardless of where the suite runs.
+  await sendDesktop("error", parseConfig({ sounds: { error: "/music/it's here.wav" } }), "/work", "win32", execute, notify);
   assert.equal(calls.length, 1);
-  assert.match(calls[0][1][3], /SoundPlayer 'C:\\music\\it''s here\.wav'/);
+  assert.match(calls[0][1][3], /SoundPlayer '.*it''s here\.wav'/);
   assert.deepEqual(toasts, []);
 });
 
@@ -134,8 +136,9 @@ test("Windows falls back to the toast when no WAV cue is set", async () => {
 });
 
 test("Windows rejects a non-WAV absolute custom sound", async () => {
+  // Leading slash is absolute on both Windows and POSIX hosts.
   await assert.rejects(
-    sendDesktop("idle", parseConfig({ sounds: { idle: "C:\\music\\ding.mp3" } }), "/work", "win32", async () => "", async () => {}),
+    sendDesktop("idle", parseConfig({ sounds: { idle: "/music/ding.mp3" } }), "/work", "win32", async () => "", async () => {}),
     /WAV file/,
   );
 });
