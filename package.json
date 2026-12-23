@@ -1,5 +1,5 @@
 {
-  "name": "@d3vv3/pi-notify",
+  "name": "@m1nuzz/pi-notify",
   "version": "0.1.1",
   "description": "Native desktop notifications for Pi with bundled opencode-notifier sounds",
   "type": "module",

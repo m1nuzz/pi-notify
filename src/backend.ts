@@ -57,15 +57,15 @@ export async function sendDesktop(
     if (sound && isAbsolute(sound)) await execute("paplay", [sound]);
   } else if (platform === "win32") {
     if (sound && isAbsolute(sound) && !sound.toLowerCase().endsWith(".wav")) throw new Error("Windows custom sounds require a WAV file");
-    await new Promise<void>((resolve, reject) => {
-      notifier.notify({ title, message, sound: Boolean(sound && !isAbsolute(sound)), wait: false, timeout: 5 }, (error) => {
-        if (error) reject(new Error("Windows desktop notification failed"));
-        else resolve();
-      });
-    });
     if (sound && isAbsolute(sound)) {
+      // A bundled/custom WAV is the cue on Windows; the toast is usually disabled
+      // there (DisabledForUser) and only adds a noisy error line, so skip it.
       const literal = sound.replace(/'/g, "''");
       await execute("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `$p = New-Object System.Media.SoundPlayer '${literal}'; $p.PlaySync()`]);
+    } else {
+      const toast = Promise.withResolvers<void>();
+      notifier.notify({ title, message, sound: true, wait: false, timeout: 5 }, () => toast.resolve());
+      await toast.promise;
     }
   } else {
     throw new Error(`Unsupported notification platform: ${platform}`);
